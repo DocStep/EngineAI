@@ -563,6 +563,62 @@ internal static class ShaderSources
             FragColor = vec4(pow(Aces(color), vec3(1.0 / 2.2)), 1.0);
         }
         """;
+
+    public const string DenoiseFragment = """
+        #version 330 core
+
+        in vec2 vNdc;
+        out vec4 FragColor;
+
+        uniform sampler2D uColor;
+        uniform vec2 uTexelSize;
+        uniform float uStep;
+        uniform float uEdgeStrength;
+
+        float Luminance(vec3 c)
+        {
+            return dot(c, vec3(0.2126, 0.7152, 0.0722));
+        }
+
+        // B3-spline 5-tap weights (separable).
+        float Kernel(int i)
+        {
+            if (i == 0 || i == 4) return 1.0 / 16.0;
+            if (i == 1 || i == 3) return 1.0 / 4.0;
+            return 3.0 / 8.0;
+        }
+
+        void main()
+        {
+            vec2 uv = vNdc * 0.5 + 0.5;
+            vec3 center = texture(uColor, uv).rgb;
+            float centerLum = Luminance(center);
+
+            vec3 sum = vec3(0.0);
+            float weightSum = 0.0;
+
+            // A-trous (wavelet) pass: a 5x5 B3-spline kernel with a luminance
+            // edge-stopping term. Run with increasing uStep for a large radius.
+            for (int y = -2; y <= 2; y++)
+            {
+                for (int x = -2; x <= 2; x++)
+                {
+                    vec3 sampleColor = texture(uColor, uv + vec2(x, y) * uStep * uTexelSize).rgb;
+                    float sampleLum = Luminance(sampleColor);
+
+                    float kernel = Kernel(x + 2) * Kernel(y + 2);
+                    float edge = exp(-abs(sampleLum - centerLum) * uEdgeStrength);
+                    float weight = kernel * edge;
+
+                    sum += sampleColor * weight;
+                    weightSum += weight;
+                }
+            }
+
+            FragColor = vec4(sum / max(weightSum, 1e-5), 1.0);
+        }
+        """;
+
     public const string DepthVertex = """
         #version 330 core
 

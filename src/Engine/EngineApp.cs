@@ -63,6 +63,15 @@ public static class EngineApp
                     case Key.T:
                         renderer.RayTracing = !renderer.RayTracing;
                         break;
+                    case Key.LeftBracket:
+                        renderer.RayTracingResolutionScale *= 0.8f;
+                        break;
+                    case Key.RightBracket:
+                        renderer.RayTracingResolutionScale *= 1.25f;
+                        break;
+                    case Key.N:
+                        renderer.RayTracingDenoise = !renderer.RayTracingDenoise;
+                        break;
                 }
             };
 
@@ -79,6 +88,8 @@ public static class EngineApp
                   F           wireframe
                   L           shadows
                   T           ray tracing
+                  [ / ]       ray tracing resolution
+                  N           ray tracing denoise
                   Esc         quit
                 """);
         };
@@ -151,7 +162,7 @@ public static class EngineApp
                 Vector3 p = camera.Position;
                 window.Title = $"Engine - {fps:0} fps | {p.X:0.0} {p.Y:0.0} {p.Z:0.0} | speed {camera.MoveSpeed:0.0}"
                     + $" | shadows {(renderer.ShadowsEnabled ? "on" : "off")}"
-                    + (renderer.RayTracing ? " | ray tracing" : "");
+                    + (renderer.RayTracing ? $" | ray tracing {renderer.RayTracingResolutionScale:0.00}x{(renderer.RayTracingDenoise ? " + denoise" : "")}" : "");
                 fpsAccumulator = 0;
                 fpsFrames = 0;
             }

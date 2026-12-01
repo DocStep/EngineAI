@@ -40,35 +40,37 @@ dotnet run -c Release --project src/Engine/Engine.csproj -- capture.ppm raster
 
 ## Controls
 
-| Input | Action |
-| --- | --- |
-| `W` `A` `S` `D` | Move forward / left / back / right |
-| `E` / `Q` (or `Space` / `Left Ctrl`) | Move up / down |
-| `Shift` | Boost speed (4x) |
-| Mouse | Look around (captured cursor) |
-| Mouse wheel | Adjust base move speed |
-| `Tab` | Release / recapture the mouse |
-| `R` | Reset camera |
-| `F` | Toggle wireframe |
-| `L` | Toggle shadows |
-| `T` | Toggle simple ray-traced view |
-| `Esc` | Quit |
+| Input                                | Action                                    |
+| ------------------------------------ | ----------------------------------------- |
+| `W` `A` `S` `D`                      | Move forward / left / back / right        |
+| `E` / `Q` (or `Space` / `Left Ctrl`) | Move up / down                            |
+| `Shift`                              | Boost speed (4x)                          |
+| Mouse                                | Look around (captured cursor)             |
+| Mouse wheel                          | Adjust base move speed                    |
+| `Tab`                                | Release / recapture the mouse             |
+| `R`                                  | Reset camera                              |
+| `F`                                  | Toggle wireframe                          |
+| `L`                                  | Toggle shadows                            |
+| `T`                                  | Toggle simple ray-traced view             |
+| `[` / `]`                            | Decrease / increase ray-traced resolution |
+| `N`                                  | Toggle ray-traced denoise                 |
+| `Esc`                                | Quit                                      |
 
 ## Layout
 
-| Path | Contents |
-| --- | --- |
-| `src/Engine/Program.cs` | Entry point |
-| `src/Engine/EngineApp.cs` | Window, main loop, camera/input wiring |
-| `src/Engine/Core/FlyCamera.cs` | Fly camera (yaw/pitch look, smoothed movement) |
-| `src/Engine/Core/InputState.cs` | Keyboard/mouse polling and cursor capture |
-| `src/Engine/Core/MathUtil.cs` | OpenGL-style projection/ortho and TRS helpers |
-| `src/Engine/Rendering/Renderer.cs` | Shadow pass, sky, forward shading pass |
-| `src/Engine/Rendering/Shader.cs` | GLSL program wrapper with cached uniforms |
-| `src/Engine/Rendering/Mesh.cs` | VAO/VBO/EBO mesh |
+| Path                                 | Contents                                       |
+| ------------------------------------ | ---------------------------------------------- |
+| `src/Engine/Program.cs`              | Entry point                                    |
+| `src/Engine/EngineApp.cs`            | Window, main loop, camera/input wiring         |
+| `src/Engine/Core/FlyCamera.cs`       | Fly camera (yaw/pitch look, smoothed movement) |
+| `src/Engine/Core/InputState.cs`      | Keyboard/mouse polling and cursor capture      |
+| `src/Engine/Core/MathUtil.cs`        | OpenGL-style projection/ortho and TRS helpers  |
+| `src/Engine/Rendering/Renderer.cs`   | Shadow pass, sky, forward shading pass         |
+| `src/Engine/Rendering/Shader.cs`     | GLSL program wrapper with cached uniforms      |
+| `src/Engine/Rendering/Mesh.cs`       | VAO/VBO/EBO mesh                               |
 | `src/Engine/Rendering/Primitives.cs` | Plane, box, sphere, torus, cylinder generators |
-| `src/Engine/World/Scene.cs` | Scene object list and ownership of meshes |
-| `src/Engine/World/DemoScene.cs` | Demo scene construction and animation |
+| `src/Engine/World/Scene.cs`          | Scene object list and ownership of meshes      |
+| `src/Engine/World/DemoScene.cs`      | Demo scene construction and animation          |
 
 ## Rendering features
 
@@ -78,3 +80,5 @@ dotnet run -c Release --project src/Engine/Engine.csproj -- capture.ppm raster
 - Checkered ground with distance-faded grid lines
 - 4x MSAA, gamma-corrected output, back-face culling
 - Optional simple ray tracer (fragment shader) with sphere/plane intersections and hard shadows
+- Adjustable ray-traced resolution scale (0.1x - 2.0x of the window, default 0.5x)
+- Multi-pass à-trous wavelet denoise for the ray-traced image (toggle with `N`)

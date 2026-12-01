@@ -26,7 +26,23 @@ public sealed class Renderer : IDisposable
     {
         get => _pathTracer.Enabled;
         set => _pathTracer.Enabled = value;
-    }    public float FogDensity { get; set; } = 0.0105f;
+    }
+
+    /// <summary>Ray-traced image resolution as a fraction of the window (0.1 - 2.0).</summary>
+    public float RayTracingResolutionScale
+    {
+        get => _pathTracer.RenderScale;
+        set => _pathTracer.RenderScale = Math.Clamp(value, 0.1f, 2f);
+    }
+
+    /// <summary>Multi-pass à-trous wavelet denoise applied to the ray-traced image.</summary>
+    public bool RayTracingDenoise
+    {
+        get => _pathTracer.Denoise;
+        set => _pathTracer.Denoise = value;
+    }
+
+    public float FogDensity { get; set; } = 0.0105f;
 
     public Vector3 SunDirection { get; } = Vector3.Normalize(new Vector3(0.42f, -0.80f, 0.34f));
     public Vector3 SunColor { get; } = new(1.05f, 0.95f, 0.82f);

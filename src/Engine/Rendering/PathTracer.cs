@@ -18,6 +18,7 @@ internal sealed class PathTracer : IDisposable
     private readonly GL _gl;
     private readonly Shader _traceShader;
     private readonly Shader _resolveShader;
+    private readonly Shader _denoiseShader;
     private readonly uint _fullscreenVao;
 
     private readonly Dictionary<Mesh, MeshEntry> _meshEntries = [];
@@ -31,6 +32,10 @@ internal sealed class PathTracer : IDisposable
 
     private uint _hdrFbo;
     private uint _hdrTexture;
+    private uint _denoiseFbo;
+    private uint _denoiseTexture;
+    private uint _denoiseTempFbo;
+    private uint _denoiseTempTexture;
     private int _hdrWidth;
     private int _hdrHeight;
 
@@ -44,6 +49,9 @@ internal sealed class PathTracer : IDisposable
     public float RenderScale { get; set; } = 0.5f;
     public int SamplesPerPixel { get; set; } = 2;
     public float Exposure { get; set; } = 1.2f;
+    public bool Denoise { get; set; } = true;
+    public int DenoisePasses { get; set; } = 3;
+    public float DenoiseEdgeStrength { get; set; } = 4f;
 
     public Vector3 SunDirection { get; set; } = Vector3.Normalize(new Vector3(0.42f, -0.80f, 0.34f));
     public Vector3 SunColor { get; set; } = new(1.05f, 0.95f, 0.82f);
@@ -55,6 +63,7 @@ internal sealed class PathTracer : IDisposable
         _gl = gl;
         _traceShader = new Shader(gl, ShaderSources.RayTraceVertex, ShaderSources.RayTraceFragment, "path-trace");
         _resolveShader = new Shader(gl, ShaderSources.RayTraceVertex, ShaderSources.ResolveFragment, "resolve");
+        _denoiseShader = new Shader(gl, ShaderSources.RayTraceVertex, ShaderSources.DenoiseFragment, "denoise");
         _fullscreenVao = gl.GenVertexArray();
     }
 
@@ -109,6 +118,52 @@ internal sealed class PathTracer : IDisposable
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
         _gl.BindVertexArray(0);
 
+        uint colorSource = _hdrTexture;
+        if (Denoise)
+        {
+            _gl.Disable(EnableCap.DepthTest);
+            _gl.Disable(EnableCap.Blend);
+            _gl.Viewport(0, 0, (uint)_hdrWidth, (uint)_hdrHeight);
+
+            _denoiseShader.Use();
+            _denoiseShader.Set("uColor", 0);
+            _denoiseShader.Set("uTexelSize", new Vector2(1f / _hdrWidth, 1f / _hdrHeight));
+            _denoiseShader.Set("uEdgeStrength", DenoiseEdgeStrength);
+            _gl.ActiveTexture(TextureUnit.Texture0);
+            _gl.BindVertexArray(_fullscreenVao);
+
+            // Ping-pong between the two denoise targets, doubling the step each
+            // pass so the effective filter radius grows quickly.
+            uint source = _hdrTexture;
+            uint destination = _denoiseTexture;
+            uint destinationFbo = _denoiseFbo;
+            int step = 1;
+            int passes = Math.Clamp(DenoisePasses, 1, 5);
+            for (int pass = 0; pass < passes; pass++)
+            {
+                _gl.BindFramebuffer(FramebufferTarget.Framebuffer, destinationFbo);
+                _gl.BindTexture(TextureTarget.Texture2D, source);
+                _denoiseShader.Set("uStep", (float)step);
+                _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
+
+                source = destination;
+                if (destination == _denoiseTexture)
+                {
+                    destination = _denoiseTempTexture;
+                    destinationFbo = _denoiseTempFbo;
+                }
+                else
+                {
+                    destination = _denoiseTexture;
+                    destinationFbo = _denoiseFbo;
+                }
+                step *= 2;
+            }
+
+            _gl.BindVertexArray(0);
+            colorSource = source;
+        }
+
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         _gl.Viewport(0, 0, (uint)width, (uint)height);
         _gl.ClearColor(0.05f, 0.08f, 0.14f, 1f);
@@ -118,7 +173,7 @@ internal sealed class PathTracer : IDisposable
         _resolveShader.Set("uExposure", Exposure);
         _resolveShader.Set("uColor", 0);
         _gl.ActiveTexture(TextureUnit.Texture0);
-        _gl.BindTexture(TextureTarget.Texture2D, _hdrTexture);
+        _gl.BindTexture(TextureTarget.Texture2D, colorSource);
         _gl.BindVertexArray(_fullscreenVao);
         _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
         _gl.BindVertexArray(0);
@@ -226,7 +281,7 @@ internal sealed class PathTracer : IDisposable
         worldMax = worldCenter + worldExtents;
     }
 
-    private unsafe void EnsureTargets(int width, int height)
+    private void EnsureTargets(int width, int height)
     {
         int targetWidth = Math.Max(1, (int)(width * RenderScale));
         int targetHeight = Math.Max(1, (int)(height * RenderScale));
@@ -234,18 +289,29 @@ internal sealed class PathTracer : IDisposable
 
         if (_hdrTexture != 0) _gl.DeleteTexture(_hdrTexture);
         if (_hdrFbo != 0) _gl.DeleteFramebuffer(_hdrFbo);
+        if (_denoiseTexture != 0) _gl.DeleteTexture(_denoiseTexture);
+        if (_denoiseFbo != 0) _gl.DeleteFramebuffer(_denoiseFbo);
+        if (_denoiseTempTexture != 0) _gl.DeleteTexture(_denoiseTempTexture);
+        if (_denoiseTempFbo != 0) _gl.DeleteFramebuffer(_denoiseTempFbo);
 
         _hdrWidth = targetWidth;
         _hdrHeight = targetHeight;
 
-        _hdrTexture = _gl.GenTexture();
-        _gl.BindTexture(TextureTarget.Texture2D, _hdrTexture);
+        (_hdrTexture, _hdrFbo) = CreateColorTarget(_hdrWidth, _hdrHeight);
+        (_denoiseTexture, _denoiseFbo) = CreateColorTarget(_hdrWidth, _hdrHeight);
+        (_denoiseTempTexture, _denoiseTempFbo) = CreateColorTarget(_hdrWidth, _hdrHeight);
+    }
+
+    private unsafe (uint Texture, uint Fbo) CreateColorTarget(int width, int height)
+    {
+        uint texture = _gl.GenTexture();
+        _gl.BindTexture(TextureTarget.Texture2D, texture);
         _gl.TexImage2D(
             TextureTarget.Texture2D,
             0,
             InternalFormat.Rgba16f,
-            (uint)_hdrWidth,
-            (uint)_hdrHeight,
+            (uint)width,
+            (uint)height,
             0,
             PixelFormat.Rgba,
             PixelType.Float,
@@ -255,13 +321,13 @@ internal sealed class PathTracer : IDisposable
         _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapS, (float)(int)GLEnum.ClampToEdge);
         _gl.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureWrapT, (float)(int)GLEnum.ClampToEdge);
 
-        _hdrFbo = _gl.GenFramebuffer();
-        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _hdrFbo);
+        uint fbo = _gl.GenFramebuffer();
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, fbo);
         _gl.FramebufferTexture2D(
             FramebufferTarget.Framebuffer,
             FramebufferAttachment.ColorAttachment0,
             TextureTarget.Texture2D,
-            _hdrTexture,
+            texture,
             0);
         _gl.DrawBuffer(DrawBufferMode.ColorAttachment0);
 
@@ -273,6 +339,7 @@ internal sealed class PathTracer : IDisposable
 
         _gl.BindFramebuffer(FramebufferTarget.Framebuffer, 0);
         _gl.BindTexture(TextureTarget.Texture2D, 0);
+        return (texture, fbo);
     }
 
     public void Dispose()
@@ -282,6 +349,7 @@ internal sealed class PathTracer : IDisposable
 
         _traceShader.Dispose();
         _resolveShader.Dispose();
+        _denoiseShader.Dispose();
         _gl.DeleteVertexArray(_fullscreenVao);
 
         if (_nodeBuffer != 0) _gl.DeleteBuffer(_nodeBuffer);
@@ -290,5 +358,9 @@ internal sealed class PathTracer : IDisposable
         if (_triangleTexture != 0) _gl.DeleteTexture(_triangleTexture);
         if (_hdrFbo != 0) _gl.DeleteFramebuffer(_hdrFbo);
         if (_hdrTexture != 0) _gl.DeleteTexture(_hdrTexture);
+        if (_denoiseFbo != 0) _gl.DeleteFramebuffer(_denoiseFbo);
+        if (_denoiseTexture != 0) _gl.DeleteTexture(_denoiseTexture);
+        if (_denoiseTempFbo != 0) _gl.DeleteFramebuffer(_denoiseTempFbo);
+        if (_denoiseTempTexture != 0) _gl.DeleteTexture(_denoiseTempTexture);
     }
 }
