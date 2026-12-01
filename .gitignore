@@ -1,0 +1,10 @@
+bin/
+obj/
+.vs/
+*.user
+*.patch
+*.log
+run.err.txt
+
+# Generated frame captures (see README "Frame capture")
+*.ppm
